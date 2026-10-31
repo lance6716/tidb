@@ -88,5 +88,10 @@ func TestLoadLibrariesAndCallVendorAPIs(t *testing.T) {
 	require.NoError(t, CloseSDFDev(device))
 	cpcDevice, err := OpenCpCDev()
 	require.NoError(t, err)
+	digest, err := FMCPCHMACSM3(cpcDevice, []byte("key"), []byte("data"))
+	require.NoError(t, err)
+	require.Equal(t, bytes.Repeat([]byte{0x5a}, 32), digest)
+	_, err = FMCPCHMACSM3(cpcDevice, make([]byte, HMACSM3BlockSize+1), nil)
+	require.Error(t, err)
 	require.NoError(t, CloseCpCDev(cpcDevice))
 }
