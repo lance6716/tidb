@@ -15,7 +15,10 @@ go_library(
 
 go_test(
     name = "smcrypto_test",
-    srcs = ["hmac_test.go"],
+    srcs = [
+        "hmac_linux_arm64_test.go",
+        "hmac_test.go",
+    ],
     embed = [":smcrypto"],
     deps = [
         "//pkg/config",

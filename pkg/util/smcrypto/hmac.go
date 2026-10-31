@@ -20,6 +20,7 @@ import (
 	"crypto/hmac"
 	"fmt"
 	"sync"
+	"unsafe"
 
 	"github.com/emmansun/gmsm/sm3"
 	sdfapi "github.com/pingcap/tidb/cryptographic-card/lib"
@@ -27,10 +28,13 @@ import (
 	encryptionselfcheck "github.com/pingcap/tidb/pkg/util/encryption-self-check"
 )
 
-// The card's HMAC API is stateful and does not reliably support concurrent
-// calls, so serialize hardware operations. Software HMAC does not take this
-// lock.
-var hardwareMu sync.Mutex
+// The device handle is opened once and kept for the process lifetime. The card
+// supports multithreaded use of one handle, but not concurrent OpenDevice and
+// CloseDevice calls, so only initialization is serialized.
+var hardwareDevice struct {
+	sync.Mutex
+	handle unsafe.Pointer
+}
 
 // HMACSM3 returns the HMAC-SM3 digest of data under key.
 //
@@ -55,9 +59,27 @@ func softwareHMACSM3(key, data []byte) []byte {
 }
 
 func hardwareHMACSM3(key, data []byte) ([]byte, error) {
-	hardwareMu.Lock()
-	defer hardwareMu.Unlock()
+	device, err := hardwareDeviceHandle()
+	if err != nil {
+		return nil, err
+	}
+	digest, err := sdfapi.FMCPCHMACSM3(device, key, data)
+	if err != nil {
+		return nil, err
+	}
+	if len(digest) != sm3.Size {
+		return nil, fmt.Errorf("crypto card returned HMAC-SM3 digest of %d bytes, want %d", len(digest), sm3.Size)
+	}
+	return digest, nil
+}
 
+func hardwareDeviceHandle() (unsafe.Pointer, error) {
+	hardwareDevice.Lock()
+	defer hardwareDevice.Unlock()
+
+	if hardwareDevice.handle != nil {
+		return hardwareDevice.handle, nil
+	}
 	if err := encryptionselfcheck.LoadSMCrypto(); err != nil {
 		return nil, err
 	}
@@ -65,16 +87,6 @@ func hardwareHMACSM3(key, data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open crypto card: %w", err)
 	}
-	digest, digestErr := sdfapi.FMCPCHMACSM3(device, key, data)
-	closeErr := sdfapi.CloseCpCDev(device)
-	if digestErr != nil {
-		return nil, digestErr
-	}
-	if closeErr != nil {
-		return nil, closeErr
-	}
-	if len(digest) != sm3.Size {
-		return nil, fmt.Errorf("crypto card returned HMAC-SM3 digest of %d bytes, want %d", len(digest), sm3.Size)
-	}
-	return digest, nil
+	hardwareDevice.handle = device
+	return device, nil
 }
