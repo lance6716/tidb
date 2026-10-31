@@ -28,13 +28,18 @@ import (
 	encryptionselfcheck "github.com/pingcap/tidb/pkg/util/encryption-self-check"
 )
 
-// The device handle is opened once and kept for the process lifetime. The card
-// supports multithreaded use of one handle, but not concurrent OpenDevice and
-// CloseDevice calls, so only initialization is serialized.
-var hardwareDevice struct {
-	sync.Mutex
-	handle unsafe.Pointer
-}
+// openHardwareDevice opens one device handle lazily and caches it for the
+// process lifetime. The card supports multithreaded use of a handle, but not
+// concurrent OpenDevice and CloseDevice calls, so all callers share this one
+// handle. Library loading stays retryable because LoadSMCrypto runs first, but
+// a failed device open is cached until the process restarts.
+var openHardwareDevice = sync.OnceValues(func() (unsafe.Pointer, error) {
+	device, err := sdfapi.OpenCpCDev()
+	if err != nil {
+		return nil, fmt.Errorf("open crypto card: %w", err)
+	}
+	return device, nil
+})
 
 // HMACSM3 returns the HMAC-SM3 digest of data under key.
 //
@@ -59,7 +64,10 @@ func softwareHMACSM3(key, data []byte) []byte {
 }
 
 func hardwareHMACSM3(key, data []byte) ([]byte, error) {
-	device, err := hardwareDeviceHandle()
+	if err := encryptionselfcheck.LoadSMCrypto(); err != nil {
+		return nil, err
+	}
+	device, err := openHardwareDevice()
 	if err != nil {
 		return nil, err
 	}
@@ -71,22 +79,4 @@ func hardwareHMACSM3(key, data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("crypto card returned HMAC-SM3 digest of %d bytes, want %d", len(digest), sm3.Size)
 	}
 	return digest, nil
-}
-
-func hardwareDeviceHandle() (unsafe.Pointer, error) {
-	hardwareDevice.Lock()
-	defer hardwareDevice.Unlock()
-
-	if hardwareDevice.handle != nil {
-		return hardwareDevice.handle, nil
-	}
-	if err := encryptionselfcheck.LoadSMCrypto(); err != nil {
-		return nil, err
-	}
-	device, err := sdfapi.OpenCpCDev()
-	if err != nil {
-		return nil, fmt.Errorf("open crypto card: %w", err)
-	}
-	hardwareDevice.handle = device
-	return device, nil
 }
