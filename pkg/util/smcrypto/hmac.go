@@ -48,7 +48,7 @@ var openHardwareDevice = sync.OnceValues(func() (unsafe.Pointer, error) {
 // the SM3 block size are hashed first, as required by HMAC (RFC 2104).
 func HMACSM3(key, data []byte) ([]byte, error) {
 	if !config.GetGlobalConfig().Security.SMCrypto.Enabled {
-		return softwareHMACSM3(key, data), nil
+		return softwareHMACSM3(key, data)
 	}
 	if len(key) > sdfapi.HMACSM3BlockSize {
 		hashedKey := sm3.Sum(key)
@@ -57,10 +57,12 @@ func HMACSM3(key, data []byte) ([]byte, error) {
 	return hardwareHMACSM3(key, data)
 }
 
-func softwareHMACSM3(key, data []byte) []byte {
+func softwareHMACSM3(key, data []byte) ([]byte, error) {
 	mac := hmac.New(sm3.New, key)
-	_, _ = mac.Write(data)
-	return mac.Sum(nil)
+	if _, err := mac.Write(data); err != nil {
+		return nil, err
+	}
+	return mac.Sum(nil), nil
 }
 
 func hardwareHMACSM3(key, data []byte) ([]byte, error) {

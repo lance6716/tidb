@@ -71,7 +71,11 @@ func TestHMACSM3HardwareConcurrent(t *testing.T) {
 			for round := 0; round < rounds; round++ {
 				key := keys[(worker+round)%len(keys)]
 				data := []byte(fmt.Sprintf("hmac-sm3-concurrent-%d-%d", worker, round))
-				want := softwareHMACSM3(key, data)
+				want, err := softwareHMACSM3(key, data)
+				if err != nil {
+					errs <- fmt.Errorf("worker %d round %d: software HMAC-SM3: %w", worker, round, err)
+					return
+				}
 				got, err := HMACSM3(key, data)
 				if err != nil {
 					errs <- fmt.Errorf("worker %d round %d: %w", worker, round, err)

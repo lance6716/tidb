@@ -151,6 +151,7 @@ int fm_cpc_hmac_sm3(FM_HANDLE hDev, unsigned char *key, unsigned int keyLen,
 */
 import "C"
 import (
+	"math"
 	"unsafe"
 
 	"github.com/pingcap/errors"
@@ -331,6 +332,9 @@ func cBytesOrZero(data []byte) unsafe.Pointer {
 func FMCPCHMACSM3(phDevice unsafe.Pointer, key []byte, data []byte) ([]byte, error) {
 	if len(key) > HMACSM3BlockSize {
 		return nil, errors.Errorf("FM_CPC_HMAC key length %d exceeds %d bytes", len(key), HMACSM3BlockSize)
+	}
+	if uint64(len(data)) > math.MaxUint32 {
+		return nil, errors.Errorf("FM_CPC_HMAC data length %d exceeds %d bytes", len(data), uint64(math.MaxUint32))
 	}
 	ckey := cBytesOrZero(key)
 	defer C.free(ckey)
